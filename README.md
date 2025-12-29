@@ -1,10 +1,10 @@
 # ReasonForge
 
-Fine-tuning and serving Qwen2.5-3B for advanced reasoning tasks using AWS infrastructure.
+Fine-tuning and serving Qwen3-4B for advanced reasoning tasks using AWS infrastructure.
 
 ## Project Objective
 
-ReasonForge fine-tunes the Qwen2.5-3B language model on the isaiahbjork/r1-reasoning-json dataset to improve step-by-step reasoning capabilities. The trained model is deployed on AWS EKS using Ray Serve and vLLM for scalable, low-latency inference with LangSmith observability.
+ReasonForge fine-tunes the Qwen3-4B language model on the isaiahbjork/r1-reasoning-json dataset to improve step-by-step reasoning capabilities. The trained model is deployed on AWS EKS using Ray Serve and vLLM for scalable, low-latency inference with LangSmith observability.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ ReasonForge fine-tunes the Qwen2.5-3B language model on the isaiahbjork/r1-reaso
 │                 │      │                  │      │                 │
 │  EC2 + GPU      │─────▶│  HuggingFace Hub │─────▶│  EKS + Ray      │
 │  Unsloth        │      │  ashutosh2211/   │      │  vLLM           │
-│  QLoRA          │      │  qwen2.5-3b-*    │      │  LangSmith      │
+│  QLoRA          │      │  Qwen3-4B-*    │      │  LangSmith      │
 └─────────────────┘      └──────────────────┘      └─────────────────┘
 ```
 
@@ -49,7 +49,7 @@ See [Serving Documentation](src/serve/README.md) for:
 
 ## Model
 
-- **Base Model**: Qwen/Qwen2.5-3B
+- **Base Model**: Qwen/Qwen3-4B
 - **Fine-tuned Model**: ashutosh2211/qwen3-4b-reasonforge
 - **Training Data**: isaiahbjork/r1-reasoning-json
 - **Method**: QLoRA with Unsloth
