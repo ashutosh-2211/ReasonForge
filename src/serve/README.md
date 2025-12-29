@@ -1,6 +1,6 @@
 # Serving
 
-Deploying the fine-tuned Qwen3-4B model on AWS EKS using Ray Serve and vLLM.
+Deploying the fine-tuned Qwen2.5-3B model on AWS EKS using Ray Serve and vLLM.
 
 ## Overview
 

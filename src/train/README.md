@@ -1,6 +1,6 @@
 # Training
 
-Fine-tuning Qwen3-4B on the Turing-Open-Reasoning dataset using Unsloth and QLoRA.
+Fine-tuning Qwen2.5-3B on the isaiahbjork/r1-reasoning-json dataset using Unsloth and QLoRA.
 
 ## Overview
 
@@ -41,8 +41,8 @@ python train.py
 ```
 
 The script will:
-1. Download TuringEnterprises/Turing-Open-Reasoning dataset
-2. Load unsloth/Qwen3-4B base model
+1. Download isaiahbjork/r1-reasoning-json dataset
+2. Load Qwen/Qwen2.5-3B base model
 3. Fine-tune with QLoRA
 4. Save checkpoints
 5. Push final model to ashutosh2211/qwen3-4b-reasonforge
@@ -50,7 +50,7 @@ The script will:
 ## Training Configuration
 
 ### Model Settings
-- Base Model: unsloth/Qwen3-4B
+- Base Model: Qwen/Qwen2.5-3B
 - Method: QLoRA (4-bit quantization)
 - LoRA Rank: 16
 - LoRA Alpha: 16
@@ -65,7 +65,7 @@ The script will:
 - Optimizer: AdamW 8-bit
 
 ### Dataset
-- Source: TuringEnterprises/Turing-Open-Reasoning
+- Source: isaiahbjork/r1-reasoning-json
 - Format: Chat template with system/user/assistant messages
 - Focus: Multi-step reasoning tasks
 
