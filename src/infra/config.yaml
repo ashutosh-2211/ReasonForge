@@ -119,4 +119,3 @@ tags:
   ManagedBy: CDK
   Purpose: LLM Training
   Model: Qwen3-4B
-  Dataset: Turing-Open-Reasoning

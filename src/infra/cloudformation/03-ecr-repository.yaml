@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'ReasonForge - ECR Repository for vLLM Serving Container'
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: reasonforge
+    Description: Project name used for resource naming
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Environment name
+
+Resources:
+  # ECR Repository for vLLM serving image
+  VLLMRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub '${ProjectName}/vllm-serve'
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Keep last 10 images",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 10
+                },
+                "action": {
+                  "type": "expire"
+                }
+              }
+            ]
+          }
+      RepositoryPolicyText:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowEKSNodesPull
+            Effect: Allow
+            Principal:
+              Service:
+                - eks.amazonaws.com
+                - ec2.amazonaws.com
+            Action:
+              - 'ecr:GetDownloadUrlForLayer'
+              - 'ecr:BatchGetImage'
+              - 'ecr:BatchCheckLayerAvailability'
+          - Sid: AllowAccountAccess
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+            Action:
+              - 'ecr:GetDownloadUrlForLayer'
+              - 'ecr:BatchGetImage'
+              - 'ecr:BatchCheckLayerAvailability'
+              - 'ecr:PutImage'
+              - 'ecr:InitiateLayerUpload'
+              - 'ecr:UploadLayerPart'
+              - 'ecr:CompleteLayerUpload'
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Purpose
+          Value: vLLM Serving
+        - Key: ManagedBy
+          Value: CloudFormation
+
+Outputs:
+  VLLMRepositoryUri:
+    Description: URI of the vLLM ECR repository
+    Value: !GetAtt VLLMRepository.RepositoryUri
+    Export:
+      Name: !Sub '${ProjectName}-vllm-repository-uri-${Environment}'
+
+  VLLMRepositoryArn:
+    Description: ARN of the vLLM ECR repository
+    Value: !GetAtt VLLMRepository.Arn
+    Export:
+      Name: !Sub '${ProjectName}-vllm-repository-arn-${Environment}'
+
+  VLLMRepositoryName:
+    Description: Name of the vLLM ECR repository
+    Value: !Ref VLLMRepository
+    Export:
+      Name: !Sub '${ProjectName}-vllm-repository-name-${Environment}'

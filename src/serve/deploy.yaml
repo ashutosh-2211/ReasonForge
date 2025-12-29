@@ -1,0 +1,137 @@
+apiVersion: ray.io/v1
+kind: RayService
+metadata:
+  name: vllm-reasonforge
+  namespace: default
+spec:
+  serviceUnhealthySecondThreshold: 900
+  deploymentUnhealthySecondThreshold: 900
+
+  serveConfigV2: |
+    applications:
+      - name: reasonforge
+        import_path: serve:deployment
+        runtime_env:
+          working_dir: "/app"
+
+  rayClusterConfig:
+    rayVersion: '2.53.0'
+    enableInTreeAutoscaling: true
+
+    headGroupSpec:
+      rayStartParams:
+        dashboard-host: '0.0.0.0'
+        num-cpus: '0'
+      template:
+        spec:
+          containers:
+          - name: ray-head
+            image: 071909720457.dkr.ecr.us-east-1.amazonaws.com/reasonforge/vllm-serve:latest
+            resources:
+              limits:
+                cpu: "2"
+                memory: "8Gi"
+              requests:
+                cpu: "2"
+                memory: "8Gi"
+            ports:
+            - containerPort: 6379
+              name: gcs
+            - containerPort: 8265
+              name: dashboard
+            - containerPort: 8000
+              name: serve
+            volumeMounts:
+            - name: code
+              mountPath: /home/ray/serve
+          volumes:
+          - name: code
+            configMap:
+              name: vllm-code
+
+    workerGroupSpecs:
+    - groupName: gpu-workers
+      replicas: 2
+      minReplicas: 1
+      maxReplicas: 4
+      rayStartParams:
+        resources: '"{\"accelerator_type:A10G\": 1}"'
+      template:
+        spec:
+          serviceAccountName: vllm-service-account
+          nodeSelector:
+            nvidia.com/gpu.present: "true"
+          tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+          containers:
+          - name: ray-worker
+            image: 071909720457.dkr.ecr.us-east-1.amazonaws.com/reasonforge/vllm-serve:latest
+            lifecycle:
+              preStop:
+                exec:
+                  command: ["/bin/sh", "-c", "ray stop"]
+            resources:
+              limits:
+                nvidia.com/gpu: 1
+                cpu: "8"
+                memory: "32Gi"
+              requests:
+                nvidia.com/gpu: 1
+                cpu: "4"
+                memory: "16Gi"
+            env:
+            - name: MODEL_ID
+              value: "ashutosh2211/qwen3-4b-reasonforge"
+            - name: VLLM_GPU_MEMORY_UTILIZATION
+              value: "0.90"
+            - name: VLLM_MAX_MODEL_LEN
+              value: "8192"
+            - name: VLLM_TENSOR_PARALLEL_SIZE
+              value: "1"
+            - name: LANGSMITH_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: langsmith-secret
+                  key: api-key
+            - name: LANGCHAIN_TRACING_V2
+              value: "true"
+            - name: LANGCHAIN_ENDPOINT
+              value: "https://api.smith.langchain.com"
+            - name: LANGCHAIN_PROJECT
+              valueFrom:
+                secretKeyRef:
+                  name: langsmith-secret
+                  key: project
+            - name: AWS_ROLE_ARN
+              value: "arn:aws:iam::071909720457:role/reasonforge-vllm-service-role-dev"
+            - name: AWS_WEB_IDENTITY_TOKEN_FILE
+              value: "/var/run/secrets/eks.amazonaws.com/serviceaccount/token"
+            - name: AWS_DEFAULT_REGION
+              value: "us-east-1"
+            volumeMounts:
+            - name: code
+              mountPath: /home/ray/serve
+          volumes:
+          - name: code
+            configMap:
+              name: vllm-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-serve
+  namespace: default
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "external"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+spec:
+  type: LoadBalancer
+  selector:
+    ray.io/node-type: head
+    ray.io/cluster: vllm-reasonforge
+  ports:
+  - name: serve
+    port: 80
+    targetPort: 8000

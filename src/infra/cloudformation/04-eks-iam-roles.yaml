@@ -1,0 +1,226 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'ReasonForge - IAM Roles for EKS Workloads (IRSA - IAM Roles for Service Accounts)'
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: reasonforge
+    Description: Project name used for resource naming
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Environment name
+
+  EKSClusterName:
+    Type: String
+    Default: reasonforge
+    Description: Name of the EKS cluster
+
+  EKSOIDCProviderArn:
+    Type: String
+    Description: ARN of the EKS OIDC provider
+    # Example: arn:aws:iam::ACCOUNT_ID:oidc-provider/oidc.eks.REGION.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE
+
+  OIDCProviderUrl:
+    Type: String
+    Description: OIDC provider URL without https://
+    # Example: oidc.eks.us-east-1.amazonaws.com/id/EXAMPLED539D4633E53DE1B71EXAMPLE
+
+Resources:
+  # IAM Role for vLLM Service (IRSA - IAM Role for Service Account)
+  VLLMServiceAccountRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-vllm-service-role-${Environment}'
+      AssumeRolePolicyDocument: !Sub |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": "${EKSOIDCProviderArn}"
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "${OIDCProviderUrl}:sub": "system:serviceaccount:default:vllm-service-account",
+                  "${OIDCProviderUrl}:aud": "sts.amazonaws.com"
+                }
+              }
+            }
+          ]
+        }
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # S3 Access Policy for vLLM Service
+  VLLMS3AccessPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${ProjectName}-vllm-s3-access-${Environment}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: S3BucketListAccess
+            Effect: Allow
+            Action:
+              - 's3:ListBucket'
+              - 's3:GetBucketLocation'
+            Resource:
+              - !Sub 'arn:aws:s3:::${ProjectName}-models-${Environment}-${AWS::AccountId}'
+              - !Sub 'arn:aws:s3:::${ProjectName}-adapters-${Environment}-${AWS::AccountId}'
+
+          - Sid: S3ObjectReadAccess
+            Effect: Allow
+            Action:
+              - 's3:GetObject'
+              - 's3:GetObjectVersion'
+            Resource:
+              - !Sub 'arn:aws:s3:::${ProjectName}-models-${Environment}-${AWS::AccountId}/*'
+              - !Sub 'arn:aws:s3:::${ProjectName}-adapters-${Environment}-${AWS::AccountId}/*'
+      Roles:
+        - !Ref VLLMServiceAccountRole
+
+  # ECR Access Policy for vLLM Service
+  VLLMECRAccessPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${ProjectName}-vllm-ecr-access-${Environment}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ECRPullAccess
+            Effect: Allow
+            Action:
+              - 'ecr:GetAuthorizationToken'
+              - 'ecr:BatchCheckLayerAvailability'
+              - 'ecr:GetDownloadUrlForLayer'
+              - 'ecr:BatchGetImage'
+            Resource: '*'
+      Roles:
+        - !Ref VLLMServiceAccountRole
+
+  # CloudWatch Logs Policy for vLLM Service
+  VLLMCloudWatchLogsPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${ProjectName}-vllm-cloudwatch-${Environment}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CloudWatchLogAccess
+            Effect: Allow
+            Action:
+              - 'logs:CreateLogGroup'
+              - 'logs:CreateLogStream'
+              - 'logs:PutLogEvents'
+              - 'logs:DescribeLogStreams'
+            Resource:
+              - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/${EKSClusterName}/*'
+      Roles:
+        - !Ref VLLMServiceAccountRole
+
+  # IAM Role for ALB Ingress Controller
+  ALBIngressControllerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-alb-ingress-controller-${Environment}'
+      AssumeRolePolicyDocument: !Sub |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": "${EKSOIDCProviderArn}"
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "${OIDCProviderUrl}:sub": "system:serviceaccount:kube-system:aws-load-balancer-controller",
+                  "${OIDCProviderUrl}:aud": "sts.amazonaws.com"
+                }
+              }
+            }
+          ]
+        }
+      ManagedPolicyArns:
+        - 'arn:aws:iam::aws:policy/ElasticLoadBalancingFullAccess'
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # Additional ALB Controller Permissions
+  ALBIngressControllerPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${ProjectName}-alb-controller-policy-${Environment}'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - 'ec2:DescribeAccountAttributes'
+              - 'ec2:DescribeAddresses'
+              - 'ec2:DescribeAvailabilityZones'
+              - 'ec2:DescribeInternetGateways'
+              - 'ec2:DescribeVpcs'
+              - 'ec2:DescribeSubnets'
+              - 'ec2:DescribeSecurityGroups'
+              - 'ec2:DescribeInstances'
+              - 'ec2:DescribeNetworkInterfaces'
+              - 'ec2:DescribeTags'
+              - 'ec2:CreateTags'
+              - 'ec2:DeleteTags'
+              - 'elasticloadbalancing:*'
+              - 'iam:CreateServiceLinkedRole'
+              - 'iam:GetServerCertificate'
+              - 'iam:ListServerCertificates'
+              - 'cognito-idp:DescribeUserPoolClient'
+              - 'acm:ListCertificates'
+              - 'acm:DescribeCertificate'
+              - 'waf-regional:GetWebACLForResource'
+              - 'waf-regional:GetWebACL'
+              - 'waf-regional:AssociateWebACL'
+              - 'waf-regional:DisassociateWebACL'
+              - 'wafv2:GetWebACL'
+              - 'wafv2:GetWebACLForResource'
+              - 'wafv2:AssociateWebACL'
+              - 'wafv2:DisassociateWebACL'
+              - 'shield:DescribeProtection'
+              - 'shield:GetSubscriptionState'
+              - 'shield:DeleteProtection'
+              - 'shield:CreateProtection'
+              - 'shield:DescribeSubscription'
+              - 'shield:ListProtections'
+            Resource: '*'
+      Roles:
+        - !Ref ALBIngressControllerRole
+
+Outputs:
+  VLLMServiceAccountRoleArn:
+    Description: ARN of the vLLM service account IAM role
+    Value: !GetAtt VLLMServiceAccountRole.Arn
+    Export:
+      Name: !Sub '${ProjectName}-vllm-service-role-arn-${Environment}'
+
+  ALBIngressControllerRoleArn:
+    Description: ARN of the ALB Ingress Controller IAM role
+    Value: !GetAtt ALBIngressControllerRole.Arn
+    Export:
+      Name: !Sub '${ProjectName}-alb-controller-role-arn-${Environment}'
